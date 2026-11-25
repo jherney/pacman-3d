@@ -7,3 +7,7 @@ Third-person, PlayStation-era Pac-Man in your terminal. A raycast 3D maze with a
 Needs a real terminal (80x24 or bigger) and Python 3. No dependencies.
 
 Controls: `A`/`D` or left/right arrows turn (queued until the next opening), `S` or down arrow U-turns, `Q` quits.
+
+## Web version (Three.js)
+
+Open `index.html` through any static server, e.g. `python3 -m http.server` then visit http://localhost:8000. Same game as the terminal version, with a third-person chase camera. Three.js loads from a CDN, so it needs internet.

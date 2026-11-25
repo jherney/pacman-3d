@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pac-Man 3D</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; color: #fff; }
+  canvas { display: block; }
+  #hud { position: fixed; top: 10px; left: 0; right: 0; display: flex; justify-content: center; gap: 28px;
+         font-weight: 700; letter-spacing: .05em; text-shadow: 0 0 8px #000; pointer-events: none; }
+  #hud .score { color: #ffd800; } #hud .lives { color: #ff4d4d; } #hud .level { color: #4de3ff; }
+  #power { position: fixed; bottom: 14px; left: 50%; width: 220px; margin-left: -110px; height: 8px;
+           background: #0006; border-radius: 4px; overflow: hidden; display: none; }
+  #power i { display: block; height: 100%; background: #3d6bff; }
+  #msg { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+         text-align: center; background: #000a; cursor: pointer; }
+  #msg h1 { font-size: clamp(36px, 8vw, 84px); margin: 0 0 12px; color: #ffd800; text-shadow: 0 0 20px #ff9d00; }
+  #msg p { margin: 4px 0; opacity: .85; }
+  #help { position: fixed; bottom: 12px; right: 14px; font-size: 12px; opacity: .55; }
+  #touch { position: fixed; bottom: 0; left: 0; right: 0; height: 34%; display: none; }
+  #touch div { position: absolute; top: 0; bottom: 0; width: 33.3%; }
+  @media (pointer: coarse) { #touch { display: block; } }
+</style>
+</head>
+<body>
+<div id="hud"><span class="score">SCORE 0</span><span class="lives"></span><span class="level">LEVEL 1</span></div>
+<div id="power"><i></i></div>
+<div id="help">A / D or ← → turn · S or ↓ U-turn · P pause</div>
+<div id="touch"><div data-k="left" style="left:0"></div><div data-k="uturn" style="left:33.3%"></div><div data-k="right" style="left:66.6%"></div></div>
+<div id="msg"><h1>PAC-MAN 3D</h1><p>A / D or arrow keys turn (queued until the next opening)</p><p>S / ↓ = U-turn</p><p>Eat every pellet. Power pellets let you chomp the ghosts.</p><p><b>Click or press Enter to start</b></p></div>
+
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+// ---------- constants ----------
+const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // N E S W
+const CW = 10, CH = 7, GW = CW * 2 + 1, GH = CH * 2 + 1;
+const S = 2;               // world units per grid cell
+const WALL_H = 1.5;
+const GHOST_COLORS = [0xff2020, 0xff8ad8, 0x22e0ff, 0xffa030];
+const MAX_DT = 0.1;
+
+// ---------- maze ----------
+function makeMaze() {
+  const g = Array.from({ length: GH }, () => Array(GW).fill('#'));
+  g[1][1] = ' ';
+  const stack = [[0, 0]], seen = new Set(['0,0']);
+  while (stack.length) {
+    const [cx, cy] = stack[stack.length - 1];
+    const nb = DIRS.map(([dx, dy]) => [cx + dx, cy + dy, dx, dy])
+      .filter(([x, y]) => x >= 0 && x < CW && y >= 0 && y < CH && !seen.has(x + ',' + y));
+    if (!nb.length) { stack.pop(); continue; }
+    const [nx, ny, dx, dy] = nb[Math.floor(Math.random() * nb.length)];
+    g[2 * cy + 1 + dy][2 * cx + 1 + dx] = ' ';
+    g[2 * ny + 1][2 * nx + 1] = ' ';
+    seen.add(nx + ',' + ny);
+    stack.push([nx, ny]);
+  }
+  for (let i = 0; i < Math.floor(CW * CH / 3); i++) { // loops to run around
+    const x = 1 + Math.floor(Math.random() * (GW - 2)), y = 1 + Math.floor(Math.random() * (GH - 2));
+    if (g[y][x] === '#' && (x % 2) !== (y % 2)) g[y][x] = ' ';
+  }
+  return g;
+}
+
+// ---------- movers (cell to cell, t = progress 0..1) ----------
+class Mover {
+  constructor(cx, cy, d, speed) { Object.assign(this, { cx, cy, d, speed, t: 0, moving: false }); }
+  pos() {
+    if (!this.moving) return [this.cx, this.cy];
+    const [dx, dy] = DIRS[this.d];
+    return [this.cx + dx * this.t, this.cy + dy * this.t];
+  }
+  advance(dt, pick) {
+    if (!this.moving) {
+      const d = pick(this);
+      if (d === null) return;
+      this.d = d; this.moving = true; this.t = 0;
+    }
+    this.t += this.speed * dt;
+    while (this.t >= 1) {
+      const [dx, dy] = DIRS[this.d];
+      this.cx += dx; this.cy += dy; this.t -= 1;
+      const d = pick(this);
+      if (d === null) { this.moving = false; this.t = 0; return; }
+      this.d = d;
+    }
+  }
+}
+
+// ---------- scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x02030c);
+scene.fog = new THREE.Fog(0x02030c, 12, 38);
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 100);
+scene.add(new THREE.HemisphereLight(0x9bb4ff, 0x101030, 0.9));
+const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+sun.position.set(6, 14, 4);
+scene.add(sun);
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+});
+
+const world = new THREE.Group(); // rebuilt each level
+scene.add(world);
+const wx = cx => cx * S, wz = cy => cy * S;
+
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x2244ff, emissive: 0x0c1c9c, roughness: .5 });
+const trimMat = new THREE.MeshBasicMaterial({ color: 0x0f2a9a });
+const floorMat = new THREE.MeshStandardMaterial({ color: 0x07071a, roughness: .9 });
+const pelletMat = new THREE.MeshBasicMaterial({ color: 0xffe9b0 });
+const powerMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const pelletGeo = new THREE.SphereGeometry(0.16, 10, 8);
+const powerGeo = new THREE.SphereGeometry(0.42, 16, 12);
+
+// Pac-Man: a sphere with a mouth wedge that chomps
+const pacGroup = new THREE.Group();
+const pacBody = new THREE.Mesh(new THREE.SphereGeometry(0.75, 28, 20), new THREE.MeshStandardMaterial({ color: 0xffd800, roughness: .35 }));
+pacGroup.add(pacBody);
+const mouthMat = new THREE.MeshBasicMaterial({ color: 0x120800 });
+const mouth = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.9, 20), mouthMat);
+mouth.rotation.z = Math.PI / 2; mouth.position.set(0.55, -0.12, 0);
+pacGroup.add(mouth);
+for (const sz of [-1, 1]) {
+  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+  eye.position.set(0.35, 0.45, sz * 0.28); pacGroup.add(eye);
+}
+scene.add(pacGroup);
+
+// Ghosts
+function makeGhost(color) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: .4 });
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.7, 20, 14, 0, Math.PI * 2, 0, Math.PI / 2), mat);
+  head.position.y = 0.2;
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.8, 20, 1, true), mat);
+  body.position.y = -0.2; body.material.side = THREE.DoubleSide;
+  const skirt = new THREE.Group();
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2;
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), mat);
+    b.position.set(Math.cos(a) * 0.46, -0.62, Math.sin(a) * 0.46);
+    skirt.add(b);
+  }
+  g.add(head, body, skirt);
+  const eyes = new THREE.Group();
+  for (const sz of [-1, 1]) {
+    const w = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    const p = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), new THREE.MeshBasicMaterial({ color: 0x1020ff }));
+    w.position.set(0.5, 0.3, sz * 0.28); p.position.set(0.66, 0.3, sz * 0.28);
+    eyes.add(w, p);
+  }
+  g.add(eyes);
+  g.userData = { mat, base: new THREE.Color(color) };
+  return g;
+}
+const ghostViews = GHOST_COLORS.map(c => { const v = makeGhost(c); scene.add(v); return v; });
+
+// ---------- game state ----------
+const hudScore = document.querySelector('.score'), hudLives = document.querySelector('.lives'), hudLevel = document.querySelector('.level');
+const powerBar = document.getElementById('power'), powerFill = powerBar.firstElementChild;
+const msg = document.getElementById('msg');
+
+const G = {
+  level: 1, score: 0, lives: 3, state: 'title', // title | ready | play | paused | over
+  grid: null, pellets: new Map(), power: 0, chain: 0, ready: 0,
+  pac: null, want: null, camAng: 0, ghosts: [], pelletsLeft: 0, powerMeshes: [],
+};
+
+const open = (x, y, d) => G.grid[y + DIRS[d][1]][x + DIRS[d][0]] !== '#';
+
+function buildLevel() {
+  world.clear();
+  G.grid = makeMaze();
+  const walls = [];
+  for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) if (G.grid[y][x] === '#') walls.push([x, y]);
+  const wm = new THREE.InstancedMesh(new THREE.BoxGeometry(S, WALL_H, S), wallMat, walls.length);
+  const tm = new THREE.InstancedMesh(new THREE.BoxGeometry(S * 0.96, 0.05, S * 0.96), trimMat, walls.length);
+  const m = new THREE.Matrix4();
+  walls.forEach(([x, y], i) => {
+    wm.setMatrixAt(i, m.makeTranslation(wx(x), WALL_H / 2, wz(y)));
+    tm.setMatrixAt(i, m.makeTranslation(wx(x), WALL_H + 0.03, wz(y)));
+  });
+  world.add(wm, tm);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(GW * S, GH * S), floorMat);
+  floor.rotation.x = -Math.PI / 2; floor.position.set((GW - 1) * S / 2, 0, (GH - 1) * S / 2);
+  world.add(floor);
+
+  G.start = [(GW >> 1) | 1, GH - 2];
+  G.house = [(GW >> 1) | 1, (CH >> 1) * 2 + 1];
+  const corners = [[1, 1], [GW - 2, 1], [1, GH - 2], [GW - 2, GH - 2]].map(String);
+  G.pellets = new Map(); G.powerMeshes = [];
+  for (let y = 1; y < GH; y += 2) for (let x = 1; x < GW; x += 2) {
+    const key = x + ',' + y;
+    if (key === String(G.start) || key === String(G.house)) continue;
+    const isPower = corners.includes(String([x, y]));
+    const mesh = new THREE.Mesh(isPower ? powerGeo : pelletGeo, isPower ? powerMat : pelletMat);
+    mesh.position.set(wx(x), isPower ? 0.5 : 0.4, wz(y));
+    world.add(mesh);
+    G.pellets.set(key, { mesh, power: isPower });
+    if (isPower) G.powerMeshes.push(mesh);
+  }
+  G.pelletsLeft = G.pellets.size;
+  G.ghosts = GHOST_COLORS.map(() => Object.assign(new Mover(0, 0, 0, 3), { scared: false, delay: 0 }));
+  resetPositions();
+}
+
+function resetPositions() {
+  G.pac = new Mover(G.start[0], G.start[1], 0, 4.6);
+  G.pac.d = [0, 1, 2, 3].find(d => open(G.start[0], G.start[1], d));
+  G.want = null; G.power = 0; G.chain = 0;
+  G.ghosts.forEach((g, i) => {
+    Object.assign(g, { cx: G.house[0], cy: G.house[1], moving: false, t: 0, scared: false, delay: 1 + 2 * i });
+  });
+  G.camAng = Math.atan2(DIRS[G.pac.d][1], DIRS[G.pac.d][0]);
+  G.ready = 2;
+  G.state = 'ready';
+}
+
+// ---------- input ----------
+function turn(key) {
+  const p = G.pac;
+  if (!p) return;
+  const base = G.want !== null ? G.want : p.d;
+  if (key === 'left') G.want = (base + 3) % 4;
+  else if (key === 'right') G.want = (base + 1) % 4;
+  else if (key === 'uturn') {
+    if (p.moving) { // reverse mid-corridor
+      const [dx, dy] = DIRS[p.d];
+      p.cx += dx; p.cy += dy; p.t = 1 - p.t; p.d = (p.d + 2) % 4; G.want = null;
+    } else G.want = (p.d + 2) % 4;
+  }
+}
+const KEYS = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right', ArrowDown: 'uturn', s: 'uturn', S: 'uturn' };
+addEventListener('keydown', e => {
+  if (e.key === 'Enter') return startOrRestart();
+  if (e.key === 'p' || e.key === 'P') {
+    if (G.state === 'play' || G.state === 'ready') { G.prev = G.state; G.state = 'paused'; showMsg('PAUSED', 'Press P to resume'); }
+    else if (G.state === 'paused') { G.state = G.prev; msg.style.display = 'none'; }
+    return;
+  }
+  const k = KEYS[e.key];
+  if (k) { e.preventDefault(); if (G.state === 'play' || G.state === 'ready') turn(k); }
+});
+document.querySelectorAll('#touch div').forEach(el => el.addEventListener('pointerdown', () => turn(el.dataset.k)));
+msg.addEventListener('click', startOrRestart);
+
+function showMsg(title, sub) {
+  msg.innerHTML = `<h1>${title}</h1><p>${sub}</p>`;
+  msg.style.display = 'flex';
+}
+function startOrRestart() {
+  if (G.state === 'title' || G.state === 'over') {
+    Object.assign(G, { level: 1, score: 0, lives: 3 });
+    buildLevel();
+    msg.style.display = 'none';
+  }
+}
+
+// ---------- AI ----------
+function pacPick(m) {
+  if (G.want !== null && open(m.cx, m.cy, G.want)) { const d = G.want; G.want = null; return d; }
+  return open(m.cx, m.cy, m.d) ? m.d : null;
+}
+function ghostPick(g) {
+  let opts = [0, 1, 2, 3].filter(d => open(g.cx, g.cy, d) && d !== (g.d + 2) % 4);
+  if (!opts.length) opts = [(g.d + 2) % 4];
+  const dist = d => Math.abs(g.cx + DIRS[d][0] - G.pac.cx) + Math.abs(g.cy + DIRS[d][1] - G.pac.cy);
+  const rnd = () => opts[Math.floor(Math.random() * opts.length)];
+  const best = (cmp) => opts.reduce((a, b) => (cmp(dist(b), dist(a)) ? b : a));
+  if (g.scared) return Math.random() < 0.7 ? best((x, y) => x > y) : rnd();
+  return Math.random() < Math.min(0.95, 0.7 + 0.03 * G.level) ? best((x, y) => x < y) : rnd();
+}
+
+// ---------- update ----------
+function loseLife() {
+  G.lives--;
+  if (G.lives <= 0) { G.state = 'over'; showMsg('GAME OVER', `Score ${G.score} · Level ${G.level}<br>Click or press Enter to play again`); }
+  else resetPositions();
+}
+
+function update(dt) {
+  if (G.state === 'ready') { G.ready -= dt; if (G.ready <= 0) G.state = 'play'; return; }
+  if (G.state !== 'play') return;
+  if (G.power > 0) {
+    G.power -= dt;
+    if (G.power <= 0) G.ghosts.forEach(g => (g.scared = false));
+  }
+  G.pac.advance(dt, pacPick);
+  const [px, py] = G.pac.pos();
+  const key = Math.floor(px + 0.5) + ',' + Math.floor(py + 0.5);
+  const pel = G.pellets.get(key);
+  if (pel) {
+    world.remove(pel.mesh); G.pellets.delete(key); G.pelletsLeft--;
+    if (pel.power) {
+      G.score += 50; G.power = 7; G.chain = 0;
+      G.ghosts.forEach(g => (g.scared = true));
+    } else G.score += 10;
+    if (!G.pellets.size) { G.score += 500; G.level++; buildLevel(); return; }
+  }
+  for (const g of G.ghosts) {
+    if (g.delay > 0) { g.delay -= dt; continue; }
+    g.speed = (3 + 0.25 * (G.level - 1)) * (g.scared ? 0.6 : 1);
+    g.advance(dt, ghostPick);
+    const [gx, gy] = g.pos();
+    if (Math.hypot(gx - px, gy - py) < 0.6) {
+      if (g.scared) {
+        G.chain++; G.score += 100 * 2 ** G.chain;
+        Object.assign(g, { cx: G.house[0], cy: G.house[1], moving: false, t: 0, scared: false, delay: 3 });
+      } else { loseLife(); return; }
+    }
+  }
+}
+
+// ---------- render ----------
+const camGoal = new THREE.Vector3();
+function render(now, dt) {
+  const pac = G.pac;
+  if (pac) {
+    const [px, py] = pac.pos();
+    const target = Math.atan2(DIRS[pac.d][1], DIRS[pac.d][0]);
+    let diff = ((target - G.camAng + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    G.camAng += diff * Math.min(1, dt * 6);
+    const hop = pac.moving ? Math.abs(Math.sin(now * 12)) * 0.12 : 0;
+    pacGroup.position.set(wx(px), 0.75 + hop, wz(py));
+    pacGroup.rotation.y = -target; // model faces +x
+    const chomp = pac.moving ? 0.5 + 0.5 * Math.sin(now * 14) : 0.4;
+    mouth.scale.set(1, 1, 0.3 + chomp * 0.9);
+    // third-person chase camera
+    const cx = wx(px) - Math.cos(G.camAng) * 4.8, cz = wz(py) - Math.sin(G.camAng) * 4.8;
+    camera.position.lerp(camGoal.set(cx, 5.6, cz), Math.min(1, dt * 10));
+    camera.lookAt(wx(px) + Math.cos(G.camAng) * 2.5, 0.3, wz(py) + Math.sin(G.camAng) * 1.5);
+  }
+  G.ghosts.forEach((g, i) => {
+    const v = ghostViews[i], [gx, gy] = g.pos();
+    v.position.set(wx(gx), 0.85 + Math.sin(now * 5 + i) * 0.08, wz(gy));
+    v.rotation.y = -Math.atan2(DIRS[g.d][1], DIRS[g.d][0]);
+    const { mat, base } = v.userData;
+    if (g.scared) {
+      const flash = G.power < 2 && Math.floor(now * 6) % 2;
+      mat.color.set(flash ? 0xffffff : 0x2a3cff);
+    } else mat.color.copy(base);
+  });
+  const pulse = 1 + 0.2 * Math.sin(now * 8);
+  G.powerMeshes.forEach(m => m.scale.setScalar(pulse));
+  hudScore.textContent = 'SCORE ' + G.score;
+  hudLives.textContent = '♥ '.repeat(Math.max(0, G.lives)).trim();
+  hudLevel.textContent = 'LEVEL ' + G.level;
+  powerBar.style.display = G.power > 0 ? 'block' : 'none';
+  powerFill.style.width = (G.power / 7 * 100) + '%';
+  renderer.render(scene, camera);
+}
+
+// ---------- title scene + loop ----------
+G.pac = null;
+camera.position.set((GW - 1) * S / 2, 28, (GH - 1) * S / 2 + 14);
+camera.lookAt((GW - 1) * S / 2, 0, (GH - 1) * S / 2);
+buildLevel(); G.state = 'title'; // demo maze behind the title screen
+camera.position.set((GW - 1) * S / 2, 28, (GH - 1) * S / 2 + 14);
+
+let last = performance.now();
+renderer.setAnimationLoop(t => {
+  const dt = Math.min((t - last) / 1000, MAX_DT); last = t;
+  update(dt);
+  if (G.state === 'title') {
+    pacGroup.position.set(wx(G.start[0]), 0.75, wz(G.start[1]));
+    G.ghosts.forEach((g, i) => ghostViews[i].position.set(wx(G.house[0]) + (i - 1.5), 0.85, wz(G.house[1])));
+    renderer.render(scene, camera);
+  } else render(t / 1000, dt);
+});
+
+window.__G = G; // for debugging / tests
+</script>
+</body>
+</html>
