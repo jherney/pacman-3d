@@ -11,3 +11,5 @@ Controls: `A`/`D` or left/right arrows turn (queued until the next opening), `S`
 ## Web version (Three.js)
 
 Open `index.html` through any static server, e.g. `python3 -m http.server` then visit http://localhost:8000. Same game as the terminal version, with a third-person chase camera. Three.js loads from a CDN, so it needs internet.
+
+Web version extras: minimap, distinct ghost personalities (Blinky chases, Pinky ambushes, Inky flanks, Clyde loses nerve), danger arrows and red edge glow when a ghost closes in, bonus fruit, sound effects, persistent high score, warp tunnels from level 3 and lights-out fog from level 5.
