@@ -1,0 +1,11 @@
+{
+  "name": "pacman-3d",
+  "private": true,
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "three": "0.160.0"
+  }
+}
