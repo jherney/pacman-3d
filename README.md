@@ -16,6 +16,8 @@ Web version extras: minimap, distinct ghost personalities (Blinky chases, Pinky 
 
 Pause with `P` or the on-screen button; the game also pauses when you switch away. Ghosts speed up until level 7 but never outrun you, and after that power pellets wear off sooner. The high score is saved as soon as you beat it.
 
+On phones and tablets, tap the on-screen `◀` / `▶` buttons to turn and `↺` to U-turn. The HUD, minimap, camera and controls adapt to portrait, landscape and safe areas.
+
 ## Tests
 
 Browser tests for the web version (needs Node.js):

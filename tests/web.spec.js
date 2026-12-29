@@ -114,14 +114,89 @@ test.describe('on a phone', () => {
   test('the pause button pauses and a tap resumes', async ({ page }) => {
     await load(page);
     await expect(page.locator('#pause')).toBeHidden();
+    await expect(page.locator('#touch')).toBeHidden();
     await page.locator('#msg').tap();
+    await expect(page.locator('#touch')).toBeVisible();
     await page.locator('#pause').tap();
     expect(await state(page)).toBe('paused');
     await expect(page.locator('#msg')).toContainText('PAUSED');
     await expect(page.locator('#pause')).toBeHidden();
+    await expect(page.locator('#touch')).toBeHidden();
     await page.locator('#msg').tap();
     expect(['ready', 'play']).toContain(await state(page));
     await expect(page.locator('#msg')).toBeHidden();
+    await expect(page.locator('#touch')).toBeVisible();
+  });
+
+  test('shows touch instructions and hides keyboard help', async ({ page }) => {
+    await load(page);
+    const title = await page.locator('#msg').innerText();
+    expect(title).toContain('Tap ◀ / ▶ to turn');
+    expect(title).toContain('Tap ↺ to U-turn');
+    expect(title).toContain('Tap to start');
+    expect(title).not.toContain('arrow keys');
+    expect(title).not.toContain('Click or press Enter');
+    await expect(page.locator('#help')).toBeHidden();
+  });
+
+  test('touch buttons turn left, turn right and U-turn', async ({ page }) => {
+    await load(page);
+    await page.locator('#msg').tap();
+    await page.evaluate(() => { __G.ready = 999; }); // keep the countdown from consuming queued turns
+    const heading = await page.evaluate(() => __G.pac.d);
+    const want = () => page.evaluate(() => __G.want);
+    const clearWant = () => page.evaluate(() => { __G.want = null; });
+
+    await page.locator('#touch button[data-k="left"]').tap();
+    expect(await want()).toBe((heading + 3) % 4);
+    await clearWant();
+    await page.locator('#touch button[data-k="right"]').tap();
+    expect(await want()).toBe((heading + 1) % 4);
+    await clearWant();
+    await page.locator('#touch button[data-k="uturn"]').tap();
+    expect(await want()).toBe((heading + 2) % 4);
+  });
+
+  test('game over uses touch wording', async ({ page }) => {
+    await start(page);
+    await page.waitForFunction(() => __G.state === 'play');
+    await page.evaluate(() => {
+      __G.lives = 1;
+      Object.assign(__G.ghosts[0], { cx: __G.pac.cx, cy: __G.pac.cy, moving: false, t: 0, delay: 0 });
+    });
+    await expect.poll(() => state(page)).toBe('over');
+    await expect(page.locator('#msg')).toContainText('Tap to play again');
+    await expect(page.locator('#touch')).toBeHidden();
+  });
+
+  test('fits a small phone and adapts when rotated to landscape', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await load(page);
+    await page.locator('#msg').tap();
+    await page.waitForFunction(() => __G.state === 'play');
+    await expect(page.locator('#mini')).toBeVisible();
+
+    const layoutFits = () => page.evaluate(() => {
+      const fits = el => { const b = el.getBoundingClientRect(); return b.left >= -0.5 && b.right <= innerWidth + 0.5 && b.top >= -0.5 && b.bottom <= innerHeight + 0.5; };
+      const hud = document.getElementById('hud');
+      return {
+        hud: fits(hud) && [...hud.children].every(fits),
+        pause: fits(document.getElementById('pause')),
+        mini: fits(document.getElementById('mini')),
+        touch: [...document.querySelectorAll('#touch button')].every(fits),
+        fov: __camera.fov, aspect: __camera.aspect,
+      };
+    });
+    const portrait = await layoutFits();
+    expect(portrait).toMatchObject({ hud: true, pause: true, mini: true, touch: true });
+    expect(portrait.aspect).toBeCloseTo(320 / 568, 2);
+    expect(portrait.fov).toBeGreaterThan(70); // wider FOV on narrow screens
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(() => page.evaluate(() => __camera.aspect)).toBeCloseTo(844 / 390, 2);
+    const landscape = await layoutFits();
+    expect(landscape).toMatchObject({ hud: true, pause: true, mini: true, touch: true });
+    expect(landscape.fov).toBe(65);
   });
 });
 

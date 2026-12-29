@@ -2,48 +2,78 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#02030c">
 <title>Pac-Man 3D</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; color: #fff; }
-  canvas { display: block; }
-  #hud { position: fixed; top: 10px; left: 0; right: 0; display: flex; justify-content: center; gap: 28px;
+  html, body { margin: 0; width: 100%; height: 100%; height: 100dvh; background: #000; overflow: hidden; overscroll-behavior: none; font-family: system-ui, sans-serif; color: #fff; }
+  body { position: fixed; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+  canvas { display: block; touch-action: none; }
+  #hud { position: fixed; top: max(10px, env(safe-area-inset-top)); left: 0; right: 0; display: flex; justify-content: center; gap: clamp(8px, 3.5vw, 28px);
+         padding: 0 8px; box-sizing: border-box; font-size: clamp(11px, 3.4vw, 16px); white-space: nowrap;
          font-weight: 700; letter-spacing: .05em; text-shadow: 0 0 8px #000; pointer-events: none; }
   #danger { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 140px 30px #ff1010; opacity: 0; }
   #flash { position: fixed; inset: 0; pointer-events: none; opacity: 0; }
   #banner { position: fixed; top: 22%; left: 0; right: 0; text-align: center; font-size: clamp(22px, 4vw, 44px); font-weight: 800;
             color: #4de3ff; text-shadow: 0 0 14px #08f; pointer-events: none; opacity: 0; transition: opacity .4s; }
   #banner.show { opacity: 1; }
-  #mini { position: fixed; top: 44px; right: 10px; background: #0008; border: 1px solid #1834d8; border-radius: 4px; display: none; pointer-events: none; }
-  #pause { position: fixed; top: 44px; left: 10px; width: 44px; height: 44px; padding: 0; background: #0008; color: #fff;
-           border: 1px solid #1834d8; border-radius: 4px; font: 700 16px system-ui, sans-serif; cursor: pointer; display: none; }
+  #mini { position: fixed; top: calc(max(10px, env(safe-area-inset-top)) + 34px); right: max(10px, env(safe-area-inset-right)); width: min(168px, 34vw, 23vh); height: auto; aspect-ratio: 21 / 15;
+          background: #0008; border: 1px solid #1834d8; border-radius: 4px; display: none; pointer-events: none; }
+  #pause { position: fixed; top: calc(max(10px, env(safe-area-inset-top)) + 34px); left: max(10px, env(safe-area-inset-left)); width: 44px; height: 44px; padding: 0; background: #0008; color: #fff;
+           border: 1px solid #1834d8; border-radius: 4px; font: 700 16px system-ui, sans-serif; cursor: pointer; display: none; touch-action: manipulation; }
   .pop { position: fixed; transform: translate(-50%, -50%); font-weight: 800; text-shadow: 0 0 6px #000; pointer-events: none; animation: rise .9s ease-out forwards; }
   @keyframes rise { to { transform: translate(-50%, -120px); opacity: 0; } }
   .mark { position: fixed; width: 0; height: 0; border-left: 12px solid transparent; border-right: 12px solid transparent;
           border-bottom: 22px solid #ff3030; filter: drop-shadow(0 0 6px red); display: none; pointer-events: none; }
   #hud .hi { color: #ffffff99; }
   #hud .score { color: #ffd800; } #hud .lives { color: #ff4d4d; } #hud .level { color: #4de3ff; }
-  #power { position: fixed; bottom: 14px; left: 50%; width: 220px; margin-left: -110px; height: 8px;
+  #power { position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%; width: 220px; margin-left: -110px; height: 8px;
            background: #0006; border-radius: 4px; overflow: hidden; display: none; }
   #power i { display: block; height: 100%; background: #3d6bff; }
-  #msg { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-         text-align: center; background: #000a; cursor: pointer; }
+  #msg { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box;
+         padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+         text-align: center; background: #000a; cursor: pointer; touch-action: manipulation; }
   #msg h1 { font-size: clamp(36px, 8vw, 84px); margin: 0 0 12px; color: #ffd800; text-shadow: 0 0 20px #ff9d00; }
-  #msg p { margin: 4px 0; opacity: .85; }
-  #help { position: fixed; bottom: 12px; right: 14px; font-size: 12px; opacity: .55; }
-  #touch { position: fixed; bottom: 0; left: 0; right: 0; height: 34%; display: none; }
-  #touch div { position: absolute; top: 0; bottom: 0; width: 33.3%; }
-  @media (pointer: coarse) { #touch { display: block; } }
+  #msg p { margin: 4px 0; opacity: .85; max-width: 640px; }
+  #help { position: fixed; bottom: max(12px, env(safe-area-inset-bottom)); right: max(14px, env(safe-area-inset-right)); font-size: 12px; opacity: .55; pointer-events: none; white-space: nowrap; }
+  .touch-only { display: none; }
+  #touch { position: fixed; left: 0; right: 0; bottom: 0; display: none; justify-content: space-between; align-items: center; box-sizing: border-box;
+           padding: 0 max(18px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left)); pointer-events: none; }
+  #touch button { pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+                  width: clamp(58px, 17vw, 72px); height: clamp(58px, 17vw, 72px); padding: 0; border: 2px solid #3d6bff; border-radius: 50%;
+                  background: #080e379e; color: #d6e6ff; font: 700 clamp(22px, 6.5vw, 28px)/1 system-ui, sans-serif; text-shadow: 0 0 8px #08f;
+                  box-shadow: inset 0 0 14px #0a2eb366, 0 0 12px #0008; touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  #touch button small { font-size: 9px; letter-spacing: .08em; opacity: .8; }
+  #touch button:active { background: #2647ff; transform: scale(.94); }
+  @media (pointer: coarse) {
+    body.playing #touch { display: flex; }
+    .kbd-only { display: none !important; }
+    .touch-only { display: inline; }
+    p.touch-only { display: block; }
+    #help { display: none; }
+    #power { bottom: calc(max(16px, env(safe-area-inset-bottom)) + clamp(58px, 17vw, 72px) + 16px); width: min(220px, 56vw); margin-left: calc(min(220px, 56vw) / -2); }
+  }
 </style>
 </head>
 <body>
 <div id="hud"><span class="score">SCORE 0</span><span class="hi">HI 0</span><span class="lives"></span><span class="level">LEVEL 1</span></div>
 <div id="danger"></div><div id="flash"></div><div id="banner"></div><canvas id="mini"></canvas>
 <div id="power"><i></i></div>
-<div id="help">A / D or ← → turn · S or ↓ U-turn · P pause</div>
-<div id="touch"><div data-k="left" style="left:0"></div><div data-k="uturn" style="left:33.3%"></div><div data-k="right" style="left:66.6%"></div></div>
+<div id="help" class="kbd-only">A / D or ← → turn · S or ↓ U-turn · P pause</div>
+<div id="touch">
+  <button type="button" data-k="left" aria-label="Turn left">◀</button>
+  <button type="button" data-k="uturn" aria-label="U-turn">↺<small>U-TURN</small></button>
+  <button type="button" data-k="right" aria-label="Turn right">▶</button>
+</div>
 <button id="pause" type="button" aria-label="Pause">❚❚</button>
-<div id="msg"><h1>PAC-MAN 3D</h1><p>A / D or arrow keys turn (queued until the next opening)</p><p>S / ↓ = U-turn</p><p>Eat every pellet. Power pellets let you chomp the ghosts.</p><p><b>Click or press Enter to start</b></p></div>
+<div id="msg"><h1>PAC-MAN 3D</h1>
+  <p class="kbd-only">A / D or arrow keys turn (queued until the next opening)</p>
+  <p class="kbd-only">S / ↓ = U-turn</p>
+  <p class="touch-only">Tap ◀ / ▶ to turn (queued until the next opening)</p>
+  <p class="touch-only">Tap ↺ to U-turn</p>
+  <p>Eat every pellet. Power pellets let you chomp the ghosts.</p>
+  <p><b><span class="kbd-only">Click or press Enter to start</span><span class="touch-only">Tap to start</span></b></p>
+</div>
 
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
@@ -64,6 +94,7 @@ const ghostSpeed = level => Math.min(GHOST_MAX, 3 + 0.25 * (level - 1));
 // Ghosts reach top speed at level 7; from there power pellets wear off sooner instead.
 const powerTime = level => Math.max(3, 7 - 0.5 * Math.max(0, level - 6));
 const RULES = { 3: 'WARP TUNNELS open on the sides', 5: 'LIGHTS OUT: the fog closes in' };
+const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
 
 // ---------- audio (WebAudio, no files) ----------
 let AC = null;
@@ -158,15 +189,24 @@ document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x02030c);
 scene.fog = new THREE.Fog(0x02030c, 12, 38);
-const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 100);
+const BASE_FOV = 65;
+const camera = new THREE.PerspectiveCamera(BASE_FOV, innerWidth / innerHeight, 0.1, 100);
 scene.add(new THREE.HemisphereLight(0x9bb4ff, 0x101030, 0.9));
 const sun = new THREE.DirectionalLight(0xffffff, 0.8);
 sun.position.set(6, 14, 4);
 scene.add(sun);
-addEventListener('resize', () => {
+function resizeView() {
+  const aspect = innerWidth / innerHeight;
   renderer.setSize(innerWidth, innerHeight);
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-});
+  camera.aspect = aspect;
+  // Portrait phones get a wider vertical FOV so the corridor stays readable.
+  const portraitFov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(24)) / aspect));
+  camera.fov = Math.max(BASE_FOV, Math.min(92, portraitFov));
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resizeView);
+if (window.visualViewport) visualViewport.addEventListener('resize', resizeView);
+resizeView();
 
 const world = new THREE.Group(); // rebuilt each level
 scene.add(world);
@@ -369,7 +409,7 @@ const running = () => G.state === 'play' || G.state === 'ready';
 function pause() {
   if (!running()) return;
   G.prev = G.state; G.state = 'paused';
-  showMsg('PAUSED', 'Tap or press P to resume');
+  showMsg('PAUSED', IS_TOUCH ? 'Tap to resume' : 'Press P to resume');
 }
 function resume() {
   if (G.state !== 'paused') return;
@@ -387,7 +427,10 @@ addEventListener('keydown', e => {
   }
   if (k && running()) turn(k);
 });
-document.querySelectorAll('#touch div').forEach(el => el.addEventListener('pointerdown', () => turn(el.dataset.k)));
+document.querySelectorAll('#touch button').forEach(el => el.addEventListener('pointerdown', e => {
+  e.preventDefault(); audio();
+  if (running()) turn(el.dataset.k);
+}));
 msg.addEventListener('click', () => { if (G.state === 'paused') resume(); else startOrRestart(); });
 pauseBtn.addEventListener('click', () => { pauseBtn.blur(); pause(); }); // blur so Space and Enter don't press it again
 addEventListener('blur', pause);
@@ -443,7 +486,8 @@ function loseLife() {
   if (G.lives <= 0) {
     G.state = 'over';
     saveHi(G.score);
-    showMsg('GAME OVER', `Score ${G.score} · Level ${G.level}${G.newHi ? '<br><b>NEW HIGH SCORE!</b>' : ` · Best ${HI}`}<br>Click or press Enter to play again`);
+    const again = IS_TOUCH ? 'Tap to play again' : 'Click or press Enter to play again';
+    showMsg('GAME OVER', `Score ${G.score} · Level ${G.level}${G.newHi ? '<br><b>NEW HIGH SCORE!</b>' : ` · Best ${HI}`}<br>${again}`);
   } else resetPositions();
 }
 
@@ -602,7 +646,9 @@ renderer.setAnimationLoop(t => {
   const dt = Math.min((t - last) / 1000, MAX_DT); last = t;
   update(dt);
   saveHi(G.score);
-  pauseBtn.style.display = running() ? 'block' : 'none';
+  const active = running();
+  pauseBtn.style.display = active ? 'block' : 'none';
+  document.body.classList.toggle('playing', active);
   if (G.state === 'title') {
     pacGroup.position.set(wx(G.start[0]), 0.75, wz(G.start[1]));
     G.ghosts.forEach((g, i) => ghostViews[i].position.set(wx(G.house[0]) + (i - 1.5), 0.85, wz(G.house[1])));
@@ -610,7 +656,7 @@ renderer.setAnimationLoop(t => {
   } else render(t / 1000, dt);
 });
 
-window.__G = G; window.__build = buildLevel; // for debugging / tests
+window.__G = G; window.__build = buildLevel; window.__camera = camera; // for debugging / tests
 </script>
 </body>
 </html>
