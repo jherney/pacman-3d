@@ -5,18 +5,26 @@ const path = require('path');
 const root = path.join(__dirname, '..');
 const URL = 'http://pacman.test/';
 
+const pageHtml = fs.readFileSync(path.join(root, 'index.html'));
+const threeJs = fs.readFileSync(path.join(root, 'node_modules/three/build/three.module.js'));
+
 // Serve the page and Three.js from disk, so the tests need no server or internet.
 async function load(page) {
+  await page.addInitScript(() => { window.__skipRender = true; }); // skip WebGL draws; tests check logic and DOM
   await page.route('**/*', route => {
     const url = route.request().url();
-    if (url === URL) return route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'index.html')) });
-    if (url.endsWith('/three.module.js')) {
-      return route.fulfill({ contentType: 'text/javascript', body: fs.readFileSync(path.join(root, 'node_modules/three/build/three.module.js')) });
-    }
+    if (url === URL) return route.fulfill({ contentType: 'text/html', body: pageHtml });
+    if (url.endsWith('/three.module.js')) return route.fulfill({ contentType: 'text/javascript', body: threeJs });
     return route.fulfill({ status: 404, body: '' });
   });
   await page.goto(URL);
   await page.waitForFunction(() => window.__G);
+}
+// Tap the center of an element directly; locator.tap() waits for stability on every frame,
+// which is slow under software WebGL.
+async function touchTap(page, selector) {
+  const box = await page.locator(selector).boundingBox();
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 }
 async function start(page) {
   await load(page);
@@ -115,14 +123,14 @@ test.describe('on a phone', () => {
     await load(page);
     await expect(page.locator('#pause')).toBeHidden();
     await expect(page.locator('#touch')).toBeHidden();
-    await page.locator('#msg').tap();
+    await touchTap(page, '#msg');
     await expect(page.locator('#touch')).toBeVisible();
-    await page.locator('#pause').tap();
+    await touchTap(page, '#pause');
     expect(await state(page)).toBe('paused');
     await expect(page.locator('#msg')).toContainText('PAUSED');
     await expect(page.locator('#pause')).toBeHidden();
     await expect(page.locator('#touch')).toBeHidden();
-    await page.locator('#msg').tap();
+    await touchTap(page, '#msg');
     expect(['ready', 'play']).toContain(await state(page));
     await expect(page.locator('#msg')).toBeHidden();
     await expect(page.locator('#touch')).toBeVisible();
@@ -141,19 +149,19 @@ test.describe('on a phone', () => {
 
   test('touch buttons turn left, turn right and U-turn', async ({ page }) => {
     await load(page);
-    await page.locator('#msg').tap();
+    await touchTap(page, '#msg');
     await page.evaluate(() => { __G.ready = 999; }); // keep the countdown from consuming queued turns
     const heading = await page.evaluate(() => __G.pac.d);
     const want = () => page.evaluate(() => __G.want);
     const clearWant = () => page.evaluate(() => { __G.want = null; });
 
-    await page.locator('#touch button[data-k="left"]').tap();
+    await touchTap(page, '#touch button[data-k="left"]');
     expect(await want()).toBe((heading + 3) % 4);
     await clearWant();
-    await page.locator('#touch button[data-k="right"]').tap();
+    await touchTap(page, '#touch button[data-k="right"]');
     expect(await want()).toBe((heading + 1) % 4);
     await clearWant();
-    await page.locator('#touch button[data-k="uturn"]').tap();
+    await touchTap(page, '#touch button[data-k="uturn"]');
     expect(await want()).toBe((heading + 2) % 4);
   });
 
@@ -172,7 +180,7 @@ test.describe('on a phone', () => {
   test('fits a small phone and adapts when rotated to landscape', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await load(page);
-    await page.locator('#msg').tap();
+    await touchTap(page, '#msg');
     await page.waitForFunction(() => __G.state === 'play');
     await expect(page.locator('#mini')).toBeVisible();
 

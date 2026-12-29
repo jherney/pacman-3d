@@ -631,7 +631,7 @@ function render(now, dt) {
   hudLevel.textContent = 'LEVEL ' + G.level;
   powerBar.style.display = G.power > 0 ? 'block' : 'none';
   powerFill.style.width = (G.power / powerTime(G.level) * 100) + '%';
-  renderer.render(scene, camera);
+  if (!window.__skipRender) renderer.render(scene, camera);
 }
 
 // ---------- title scene + loop ----------
@@ -652,7 +652,7 @@ renderer.setAnimationLoop(t => {
   if (G.state === 'title') {
     pacGroup.position.set(wx(G.start[0]), 0.75, wz(G.start[1]));
     G.ghosts.forEach((g, i) => ghostViews[i].position.set(wx(G.house[0]) + (i - 1.5), 0.85, wz(G.house[1])));
-    renderer.render(scene, camera);
+    if (!window.__skipRender) renderer.render(scene, camera);
   } else render(t / 1000, dt);
 });
 

@@ -7,6 +7,7 @@
 
 ## Web game
 - Keep `window.__G`, `window.__build`, and `window.__camera` exported; Playwright tests use them.
+- Tests set `window.__skipRender = true` to skip `renderer.render` (software WebGL is slow); keep the guard around both render calls so logic/DOM still update each frame.
 - Tests serve `index.html` and `node_modules/three/build/three.module.js` via route interception, so they need no server or internet. Keep the CDN import-map version in sync with `package.json` / lockfile (`three@0.160.0`).
 - Playwright launches Chromium with SwiftShader flags in `playwright.config.js` for headless WebGL. Do not remove them.
 - Mobile behavior keys off `@media (pointer: coarse)` in CSS and `IS_TOUCH = matchMedia('(pointer: coarse)').matches` in JS. Touch controls are `#touch button[data-k]`, shown only while JS sets `body.playing`; copy uses `.kbd-only` / `.touch-only` variants.
@@ -16,7 +17,7 @@
 
 ## Commands
 - One-time test setup: `npm install && npx playwright install chromium`
-- All browser tests: `npm test` (headless Chromium, roughly 40 seconds)
+- All browser tests: `npm test` (headless Chromium, roughly 10 seconds)
 - Focused test: `npx playwright test -g "touch buttons"`
 - Local preview: `python3 -m http.server 8000` from this directory
 - No lint, typecheck, or build scripts exist.
